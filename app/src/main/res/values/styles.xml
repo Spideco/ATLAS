@@ -1,8 +1,8 @@
 <resources>
     <style name="Theme.Atlas" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:fontFamily">sans</item>
+        <item name="android:fontFamily">@font/plus_jakarta_sans</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">#061A33</item>
+        <item name="android:navigationBarColor">#004AAD</item>
     </style>
 </resources>
