@@ -10,6 +10,7 @@ import com.atlas.academic.data.TaskEntity
 import com.atlas.academic.data.TaskReminder
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 class NotificationScheduler(private val context: Context) {
     private val alarms = context.getSystemService(AlarmManager::class.java)
@@ -54,11 +55,11 @@ class NotificationScheduler(private val context: Context) {
     }
 
     private fun taskIntent(task: TaskEntity, occurrence: Int) = Intent(context, AtlasAlarmReceiver::class.java)
-        .setAction(ACTION_TASK).putExtra(EXTRA_ID, task.id).putExtra(EXTRA_TITLE, task.title).putExtra(EXTRA_DUE, task.dueDate.toString()).putExtra(EXTRA_OCCURRENCE, occurrence)
+        .setAction(ACTION_TASK).putExtra(EXTRA_ID, task.id).putExtra(EXTRA_TITLE, task.title).putExtra(EXTRA_DUE, task.dueDate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))).putExtra(EXTRA_OCCURRENCE, occurrence)
     private fun taskIntent(id: Long, occurrence: Int) = Intent(context, AtlasAlarmReceiver::class.java)
         .setAction(ACTION_TASK).putExtra(EXTRA_ID, id).putExtra(EXTRA_OCCURRENCE, occurrence)
     private fun quickIntent(reminder: QuickReminderEntity) = Intent(context, AtlasAlarmReceiver::class.java)
-        .setAction(ACTION_QUICK).putExtra(EXTRA_ID, reminder.id).putExtra(EXTRA_TITLE, reminder.title)
+        .setAction(ACTION_QUICK).putExtra(EXTRA_ID, reminder.id).putExtra(EXTRA_TITLE, reminder.title).putExtra(EXTRA_DATE, java.time.Instant.ofEpochMilli(reminder.triggerAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM/yyyy")))
     private fun quickIntent(id: Long) = Intent(context, AtlasAlarmReceiver::class.java).setAction(ACTION_QUICK).putExtra(EXTRA_ID, id)
     private fun pending(intent: Intent, code: Int) = PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     private fun taskRequestCode(id: Long, occurrence: Int) = (id % 500_000).toInt() * 10_000 + occurrence
@@ -71,5 +72,6 @@ class NotificationScheduler(private val context: Context) {
         const val EXTRA_TITLE = "title"
         const val EXTRA_DUE = "due"
         const val EXTRA_OCCURRENCE = "occurrence"
+        const val EXTRA_DATE = "date"
     }
 }
