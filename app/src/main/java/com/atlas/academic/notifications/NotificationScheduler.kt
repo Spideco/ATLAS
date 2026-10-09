@@ -14,6 +14,7 @@ import java.time.format.DateTimeFormatter
 
 class NotificationScheduler(private val context: Context) {
     private val alarms = context.getSystemService(AlarmManager::class.java)
+    private val scheduledCounts = context.getSharedPreferences("scheduled_notifications", Context.MODE_PRIVATE)
 
     fun scheduleTask(task: TaskEntity) {
         cancelTask(task.id)
@@ -25,15 +26,21 @@ class NotificationScheduler(private val context: Context) {
             TaskReminder.EVERY_DAY -> generateSequence(today) { it.plusDays(1) }.takeWhile { !it.isAfter(task.dueDate) }.toList()
             TaskReminder.NONE -> emptyList()
         }.filter { !it.isBefore(today) }
-        dates.forEachIndexed { index, date ->
-            val at = date.atTime(task.reminderTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            if (at > System.currentTimeMillis()) setExact(at, taskIntent(task, index), taskRequestCode(task.id, index))
+        val now = System.currentTimeMillis()
+        val scheduledDates = dates.filter { date ->
+            date.atTime(task.reminderTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() > now
         }
+        scheduledDates.forEachIndexed { index, date ->
+            val at = date.atTime(task.reminderTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            setExact(at, taskIntent(task, index), taskRequestCode(task.id, index))
+        }
+        scheduledCounts.edit().putInt(taskCountKey(task.id), scheduledDates.size).apply()
     }
 
     fun cancelTask(taskId: Long) {
-        // A task cannot have more alarms than the number of days to its delivery date. This range also clears old edits.
-        repeat(3660) { index -> alarms.cancel(pending(taskIntent(taskId, index), taskRequestCode(taskId, index))) }
+        val count = scheduledCounts.getInt(taskCountKey(taskId), 0)
+        repeat(count) { index -> alarms.cancel(pending(taskIntent(taskId, index), taskRequestCode(taskId, index))) }
+        scheduledCounts.edit().remove(taskCountKey(taskId)).apply()
     }
 
     fun scheduleQuickReminder(reminder: QuickReminderEntity) {
@@ -63,6 +70,7 @@ class NotificationScheduler(private val context: Context) {
     private fun quickIntent(id: Long) = Intent(context, AtlasAlarmReceiver::class.java).setAction(ACTION_QUICK).putExtra(EXTRA_ID, id)
     private fun pending(intent: Intent, code: Int) = PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     private fun taskRequestCode(id: Long, occurrence: Int) = (id % 500_000).toInt() * 10_000 + occurrence
+    private fun taskCountKey(id: Long) = "task_alarm_count_$id"
     private fun quickRequestCode(id: Long) = 900_000_000 + (id % 100_000_000).toInt()
 
     companion object {
