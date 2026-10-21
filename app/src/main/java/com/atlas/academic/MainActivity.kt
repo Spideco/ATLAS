@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,8 +32,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +74,12 @@ private val BrightBlue = Color(0xFF1478E8)
 private val Panel = Color(0xFF0B2A4F)
 private val Background = Color(0xFF061A33)
 private val SecondaryText = Color(0xFFA8BDD8)
+private val FormCardTop = Color(0xFF0B3C7D)
+private val FormCardBottom = Color(0xFF062B5E)
+private val FormBorder = Color(0xFF1C6FE3)
+private val FieldFill = Color(0xFF05224D)
+private val LabelBlue = Color(0xFF7CC2FF)
+private val ActionBlue = Color(0xFF0A7BFF)
 private val AtlasFontFamily = FontFamily(Font(R.font.plus_jakarta_sans))
 private val FabEndPadding = 24.dp
 private val FabBottomPadding = 24.dp
@@ -244,7 +257,47 @@ NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets.na
     }
     if(creating || edit != null) SubjectDialog(edit, { save(it); creating=false; edit=null }, {creating=false;edit=null})
 }
-@Composable private fun SubjectDialog(existing:SubjectEntity?, save:(SubjectEntity)->Unit, dismiss:()->Unit) { var name by remember(existing) { mutableStateOf(existing?.name ?: "") }; AlertDialog(onDismissRequest=dismiss, title={Text(if(existing==null) "Nova disciplina" else "Editar disciplina")}, text={OutlinedTextField(name,{name=it},label={Text("Nome da disciplina")},singleLine=true)}, confirmButton={TextButton({if(name.isNotBlank()) save(SubjectEntity(existing?.id?:0,name.trim()))}) {Text("Salvar")}}, dismissButton={TextButton(dismiss){Text("Cancelar")}}) }
+@Composable private fun SubjectDialog(existing:SubjectEntity?, save:(SubjectEntity)->Unit, dismiss:()->Unit) {
+    var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
+    FormPopup(if(existing==null) "Nova disciplina" else "Editar disciplina", "Salvar", { if(name.isNotBlank()) save(SubjectEntity(existing?.id?:0,name.trim())) }, dismiss) {
+        FormLabel(Icons.Outlined.School, "Nome da disciplina"); FormTextField(name, { name = it }, "Nome da disciplina")
+    }
+}
+
+@Composable private fun FormPopup(title:String, confirmLabel:String, onConfirm:()->Unit, onDismiss:()->Unit, content:@Composable ColumnScope.()->Unit) {
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.verticalGradient(listOf(FormCardTop, FormCardBottom))).border(1.dp, FormBorder, RoundedCornerShape(28.dp)).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                IconButton(onDismiss, Modifier.size(40.dp).background(Color(0xFF0B3F86), CircleShape)) { Icon(Icons.Outlined.Close, "Fechar", tint = LabelBlue, modifier = Modifier.size(22.dp)) }
+            }
+            content()
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onDismiss) { Text("Cancelar", color = ActionBlue, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                Spacer(Modifier.width(12.dp))
+                Button(onConfirm, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = ActionBlue, contentColor = Color.White), contentPadding = PaddingValues(horizontal = 32.dp, vertical = 13.dp)) { Text(confirmLabel, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+@Composable private fun FormLabel(icon:ImageVector, text:String) = Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 2.dp)) { Icon(icon, null, tint = LabelBlue, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)); Text(text, color = LabelBlue, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+@Composable private fun FormTextField(value:String, onChange:(String)->Unit, placeholder:String) = OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), placeholder = { Text(placeholder, fontSize = 17.sp) }, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), singleLine = true, shape = RoundedCornerShape(18.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = ActionBlue, unfocusedBorderColor = FormBorder, focusedContainerColor = FieldFill, unfocusedContainerColor = FieldFill, unfocusedPlaceholderColor = SecondaryText, focusedPlaceholderColor = SecondaryText, cursorColor = Color.White))
+@Composable private fun FormPill(modifier:Modifier = Modifier, enabled:Boolean = true, onClick:(()->Unit)? = null, content:@Composable RowScope.()->Unit) {
+    val shape = RoundedCornerShape(50)
+    Row(modifier.fillMaxWidth().heightIn(min = 54.dp).clip(shape).background(FieldFill.copy(alpha = if(enabled) 1f else 0.5f)).border(1.5.dp, FormBorder.copy(alpha = if(enabled) 1f else 0.35f), shape).then(if(onClick != null) Modifier.clickable(enabled, onClick = onClick) else Modifier).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+}
+@Composable private fun FormPickerButton(icon:ImageVector, text:String, enabled:Boolean = true, onClick:()->Unit) = FormPill(enabled = enabled, onClick = onClick) {
+    val tint = if(enabled) LabelBlue else SecondaryText.copy(alpha = 0.6f)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)); Text(text, color = tint, fontSize = 17.sp, fontWeight = if(enabled) FontWeight.SemiBold else FontWeight.Normal) }
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun FormDropdown(selected:String, options:List<Pair<String, ()->Unit>>) {
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(open, { open = it }) {
+        FormPill(Modifier.menuAnchor()) { Text(selected, Modifier.weight(1f), color = Color.White, fontSize = 17.sp); Icon(Icons.Outlined.KeyboardArrowDown, null, tint = LabelBlue, modifier = Modifier.rotate(if(open) 180f else 0f)) }
+        ExposedDropdownMenu(open, { open = false }, containerColor = FormCardBottom) { options.forEach { (label, pick) -> DropdownMenuItem({ Text(label) }, { pick(); open = false }) } }
+    }
+}
 
 @Composable private fun TasksScreen(items:List<TaskWithSubject>, subjects:List<SubjectEntity>, save:(TaskForm)->Unit, delete:(TaskWithSubject)->Unit, done:(TaskWithSubject,Boolean)->Unit) {
     var edit by remember { mutableStateOf<TaskWithSubject?>(null) }; var creating by remember { mutableStateOf(false) }
@@ -252,12 +305,24 @@ NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets.na
         FloatingActionButton({creating=true},Modifier.align(Alignment.BottomEnd).padding(end = FabEndPadding, bottom = FabBottomPadding),containerColor=AtlasBlue,contentColor=Color.White){Icon(Icons.Outlined.Add,"Nova tarefa")}
     }; if(creating || edit!=null) TaskDialog(edit,subjects,{save(it);creating=false;edit=null},{creating=false;edit=null})
 }
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun TaskDialog(existing:TaskWithSubject?, subjects:List<SubjectEntity>, save:(TaskForm)->Unit, dismiss:()->Unit) {
-    var title by remember(existing){mutableStateOf(existing?.title?:"")}; var date by remember(existing){mutableStateOf(existing?.dueDate?:LocalDate.now())}; var reminderTime by remember(existing){mutableStateOf(existing?.reminderTime?:LocalTime.of(9, 0))}; var subjectId by remember(existing){mutableStateOf(existing?.subjectId)}; var reminder by remember(existing){mutableStateOf(existing?.reminder?:TaskReminder.NONE)}; var subjectOpen by remember{mutableStateOf(false)}; var reminderOpen by remember{mutableStateOf(false)}; val context=LocalContext.current
-    AlertDialog(onDismissRequest=dismiss,title={Text(if(existing==null) "Nova tarefa" else "Editar tarefa")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(title,{title=it},label={Text("Nome da tarefa")},singleLine=true); ExposedDropdownMenuBox(subjectOpen,{subjectOpen=!subjectOpen}) { OutlinedTextField(subjects.find{it.id==subjectId}?.name?:"Sem disciplina",{},readOnly=true,label={Text("Disciplina")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(subjectOpen)},modifier=Modifier.menuAnchor().fillMaxWidth()); ExposedDropdownMenu(subjectOpen,{subjectOpen=false}) { DropdownMenuItem({Text("Sem disciplina")},{subjectId=null;subjectOpen=false});subjects.forEach{s->DropdownMenuItem({Text(s.name)},{subjectId=s.id;subjectOpen=false})} } }; OutlinedButton({ val d=date; DatePickerDialog(context,{_,y,m,day->date=LocalDate.of(y,m+1,day)},d.year,d.monthValue-1,d.dayOfMonth).show()},Modifier.fillMaxWidth()){Text("Entrega: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}")}; ExposedDropdownMenuBox(reminderOpen,{reminderOpen=!reminderOpen}){OutlinedTextField(reminder.label(),{},readOnly=true,label={Text("Notificar")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(reminderOpen)},modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(reminderOpen,{reminderOpen=false}){TaskReminder.entries.forEach{r->DropdownMenuItem({Text(r.label())},{reminder=r;reminderOpen=false})}}}; OutlinedButton({TimePickerDialog(context,{_,h,m->reminderTime=LocalTime.of(h,m)},reminderTime.hour,reminderTime.minute,true).show()},Modifier.fillMaxWidth(),enabled=reminder!=TaskReminder.NONE){Text("Horário da notificação: ${reminderTime.format(DateTimeFormatter.ofPattern("HH:mm"))}")} }},confirmButton={TextButton({if(title.isNotBlank())save(TaskForm(existing?.id?:0,title,subjectId,date,reminder,reminderTime))}){Text("Salvar")}},dismissButton={TextButton(dismiss){Text("Cancelar")}})
+    var title by remember(existing){mutableStateOf(existing?.title?:"")}; var date by remember(existing){mutableStateOf(existing?.dueDate?:LocalDate.now())}; var reminderTime by remember(existing){mutableStateOf(existing?.reminderTime?:LocalTime.of(9, 0))}; var subjectId by remember(existing){mutableStateOf(existing?.subjectId)}; var reminder by remember(existing){mutableStateOf(existing?.reminder?:TaskReminder.NONE)}; val context=LocalContext.current
+    FormPopup(if(existing==null) "Nova tarefa" else "Editar tarefa", "Salvar", { if(title.isNotBlank()) save(TaskForm(existing?.id?:0,title,subjectId,date,reminder,reminderTime)) }, dismiss) {
+        FormLabel(Icons.Outlined.Assignment, "Nome da tarefa"); FormTextField(title, { title = it }, "Nome da tarefa")
+        FormLabel(Icons.Outlined.School, "Disciplina"); FormDropdown(subjects.find{it.id==subjectId}?.name?:"Sem disciplina", listOf<Pair<String, ()->Unit>>("Sem disciplina" to { subjectId = null }) + subjects.map { s -> s.name to { subjectId = s.id } })
+        FormPickerButton(Icons.Outlined.CalendarToday, "Entrega: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}") { val d=date; DatePickerDialog(context,{_,y,m,day->date=LocalDate.of(y,m+1,day)},d.year,d.monthValue-1,d.dayOfMonth).show() }
+        FormLabel(Icons.Outlined.Notifications, "Notificar"); FormDropdown(reminder.label(), TaskReminder.entries.map { r -> r.label() to { reminder = r } })
+        FormPickerButton(Icons.Outlined.Schedule, "Horário da notificação: ${reminderTime.format(DateTimeFormatter.ofPattern("HH:mm"))}", enabled = reminder != TaskReminder.NONE) { TimePickerDialog(context,{_,h,m->reminderTime=LocalTime.of(h,m)},reminderTime.hour,reminderTime.minute,true).show() }
+    }
 }
 private fun TaskReminder.label() = when(this){TaskReminder.NONE->"Sem lembrete";TaskReminder.ONE_DAY_BEFORE->"1 dia antes";TaskReminder.TWO_DAYS_BEFORE->"2 dias antes";TaskReminder.EVERY_DAY->"Todo dia até entrega"}
 
 @Composable private fun QuickRemindersScreen(items:List<QuickReminderEntity>,save:(QuickReminderForm)->Unit,delete:(QuickReminderEntity)->Unit){var creating by remember{mutableStateOf(false)};Box(Modifier.fillMaxSize()){LazyColumn(contentPadding=PaddingValues(bottom=96.dp)){item{ScreenTitle("Lembretes", "Alarmes rápidos para o seu dia.")};if(items.isEmpty())item{Empty("Nenhum lembrete agendado.")};items(items,key={it.id}){r->GlassCard(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=5.dp)){Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Outlined.Alarm,null,tint=AtlasBlue);Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(r.title,fontWeight=FontWeight.SemiBold);Text(Instant.ofEpochMilli(r.triggerAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm")),color=MaterialTheme.colorScheme.onSurfaceVariant)};IconButton({delete(r)}){Icon(Icons.Outlined.Delete,null)}}}}};FloatingActionButton({creating=true},Modifier.align(Alignment.BottomEnd).padding(end = FabEndPadding, bottom = FabBottomPadding),containerColor=AtlasBlue,contentColor=Color.White){Icon(Icons.Outlined.Add,"Novo lembrete")}};if(creating)QuickDialog({save(it);creating=false},{creating=false})}
-@Composable private fun QuickDialog(save:(QuickReminderForm)->Unit,dismiss:()->Unit){var title by remember{mutableStateOf("")};var date by remember{mutableStateOf(LocalDate.now())};var time by remember{mutableStateOf(LocalTime.now().plusMinutes(5).withSecond(0).withNano(0))};val context=LocalContext.current;AlertDialog(onDismissRequest=dismiss,title={Text("Novo lembrete")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(title,{title=it},label={Text("Nome do lembrete")},singleLine=true);OutlinedButton({DatePickerDialog(context,{_,y,m,d->date=LocalDate.of(y,m+1,d)},date.year,date.monthValue-1,date.dayOfMonth).show()},Modifier.fillMaxWidth()){Text("Data: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}")};OutlinedButton({TimePickerDialog(context,{_,h,m->time=LocalTime.of(h,m)},time.hour,time.minute,true).show()},Modifier.fillMaxWidth()){Text("Horário: ${time.format(DateTimeFormatter.ofPattern("HH:mm"))}")}}},confirmButton={TextButton({if(title.isNotBlank())save(QuickReminderForm(title=title,date=date,time=time))}){Text("Agendar")}},dismissButton={TextButton(dismiss){Text("Cancelar")}})}
+@Composable private fun QuickDialog(save:(QuickReminderForm)->Unit,dismiss:()->Unit){var title by remember{mutableStateOf("")};var date by remember{mutableStateOf(LocalDate.now())};var time by remember{mutableStateOf(LocalTime.now().plusMinutes(5).withSecond(0).withNano(0))};val context=LocalContext.current
+    FormPopup("Novo lembrete", "Agendar", { if(title.isNotBlank()) save(QuickReminderForm(title=title,date=date,time=time)) }, dismiss) {
+        FormLabel(Icons.Outlined.Notifications, "Nome do lembrete"); FormTextField(title, { title = it }, "Nome do lembrete")
+        FormLabel(Icons.Outlined.Alarm, "Quando")
+        FormPickerButton(Icons.Outlined.CalendarToday, "Data: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}") { DatePickerDialog(context,{_,y,m,d->date=LocalDate.of(y,m+1,d)},date.year,date.monthValue-1,date.dayOfMonth).show() }
+        FormPickerButton(Icons.Outlined.Schedule, "Horário: ${time.format(DateTimeFormatter.ofPattern("HH:mm"))}") { TimePickerDialog(context,{_,h,m->time=LocalTime.of(h,m)},time.hour,time.minute,true).show() }
+    }
+}
