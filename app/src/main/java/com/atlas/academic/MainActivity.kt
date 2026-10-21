@@ -99,7 +99,7 @@ private val AtlasTypography = Typography().let { base ->
     ) {
         Scaffold(containerColor = Background, bottomBar = {
 NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets.navigationBars) {
-                listOf("InÃ­cio" to Icons.Outlined.Home, "Disciplinas" to Icons.Outlined.Book, "Tarefas" to Icons.Outlined.Assignment, "Lembretes" to Icons.Outlined.Notifications).forEachIndexed { i, (label, icon) ->
+                listOf("Início" to Icons.Outlined.Home, "Disciplinas" to Icons.Outlined.Book, "Tarefas" to Icons.Outlined.Assignment, "Lembretes" to Icons.Outlined.Notifications).forEachIndexed { i, (label, icon) ->
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i },
