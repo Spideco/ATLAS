@@ -30,6 +30,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -75,6 +76,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.text.Collator
 
 class MainActivity : ComponentActivity() {
     private val viewModel by viewModels<MainViewModel>()
@@ -332,8 +334,9 @@ NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets.na
 }
 
 @Composable private fun SubjectsScreen(items: List<SubjectEntity>, save:(SubjectEntity)->Unit, delete:(SubjectEntity)->Unit) {
-    var edit by remember { mutableStateOf<SubjectEntity?>(null) }; var creating by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize()) { LazyColumn(contentPadding=PaddingValues(bottom=96.dp)) { item { ScreenTitle("Disciplinas", "Organize as matérias do seu semestre.") }; if(items.isEmpty()) item { Empty("Cadastre sua primeira disciplina.") }; items(items, key={it.id}) { s -> GlassCard(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=5.dp)) { Row(verticalAlignment=Alignment.CenterVertically) { Box(Modifier.size(12.dp).background(Color(s.color), RoundedCornerShape(50))); Spacer(Modifier.width(12.dp)); Text(s.name, Modifier.weight(1f), fontWeight=FontWeight.SemiBold); IconButton({edit=s}) { Icon(Icons.Outlined.Edit, "Editar") }; IconButton({delete(s)}) { Icon(Icons.Outlined.Delete, "Excluir") } } } } }
+    var edit by remember { mutableStateOf<SubjectEntity?>(null) }; var creating by remember { mutableStateOf(false) }; var deleting by remember { mutableStateOf<SubjectEntity?>(null) }
+    deleting?.let { s -> ConfirmPopup(Icons.Outlined.DeleteOutline, "Excluir disciplina?", "\"${s.name}\" será apagada permanentemente. As tarefas dela não serão excluídas e ficarão como \"Sem disciplina\".", "Excluir", destructive = true, onConfirm = { delete(s); deleting = null }, onDismiss = { deleting = null }) }
+    Box(Modifier.fillMaxSize()) { LazyColumn(contentPadding=PaddingValues(bottom=96.dp)) { item { ScreenTitle("Disciplinas", "Organize as matérias do seu semestre.") }; if(items.isEmpty()) item { Empty("Cadastre sua primeira disciplina.") }; items(items, key={it.id}) { s -> GlassCard(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=5.dp)) { Row(verticalAlignment=Alignment.CenterVertically) { Box(Modifier.size(12.dp).background(Color(s.color), RoundedCornerShape(50))); Spacer(Modifier.width(12.dp)); Text(s.name, Modifier.weight(1f), fontWeight=FontWeight.SemiBold); IconButton({edit=s}) { Icon(Icons.Outlined.Edit, "Editar") }; IconButton({deleting=s}) { Icon(Icons.Outlined.Delete, "Excluir disciplina") } } } } }
         FloatingActionButton({creating=true}, Modifier.align(Alignment.BottomEnd).padding(end = FabEndPadding, bottom = FabBottomPadding), containerColor=AtlasBlue, contentColor=Color.White) { Icon(Icons.Outlined.Add, "Adicionar disciplina") }
     }
     if(creating || edit != null) SubjectDialog(edit, { save(it); creating=false; edit=null }, {creating=false;edit=null})
@@ -383,10 +386,68 @@ NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets.na
 @Composable private fun TasksScreen(items:List<TaskWithSubject>, subjects:List<SubjectEntity>, save:(TaskForm)->Unit, delete:(TaskWithSubject)->Unit, done:(TaskWithSubject)->Unit) {
     var edit by remember { mutableStateOf<TaskWithSubject?>(null) }; var creating by remember { mutableStateOf(false) }; var deleting by remember { mutableStateOf<TaskWithSubject?>(null) }
     deleting?.let { t -> ConfirmPopup(Icons.Outlined.DeleteOutline, "Excluir tarefa?", "\"${t.title}\" será apagada permanentemente. Essa ação não pode ser desfeita.", "Excluir", destructive = true, onConfirm = { delete(t); deleting = null }, onDismiss = { deleting = null }) }
-    Box(Modifier.fillMaxSize()) { LazyColumn(contentPadding=PaddingValues(bottom=96.dp)) { item { ScreenTitle("Tarefas", "Entregas, prazos e notificações.") }; val pending = items.filter { !it.isCompleted }; if(pending.isEmpty()) item { Empty(if(items.isEmpty()) "Nenhuma tarefa cadastrada." else "Nenhuma tarefa pendente.") }; items(pending, key={it.id}) { t -> CompletingTask(t, done) { completing, complete -> GlassCard(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=5.dp)) { Row(verticalAlignment=Alignment.CenterVertically) { AnimatedCheck(completing, complete); Column(Modifier.weight(1f).padding(start=4.dp)) { TaskTitle(t.title, completing); Text("${t.subjectName ?: "Sem disciplina"} · entrega ${t.dueDate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }; IconButton({edit=t}){Icon(Icons.Outlined.Edit,null)}; IconButton({deleting=t}){Icon(Icons.Outlined.Delete,"Excluir tarefa")} } } } } }
+    var filter by rememberSaveable { mutableLongStateOf(FILTER_ALL) }; var sort by rememberSaveable { mutableStateOf(TaskSort.DUE_DATE) }
+    val collator = remember { Collator.getInstance(Locale("pt", "BR")).apply { strength = Collator.PRIMARY } }
+    val pending = items.filter { !it.isCompleted }
+    val hasNoSubject = pending.any { it.subjectId == null }
+    // Se a disciplina filtrada for excluída (ou a última tarefa sem disciplina sumir), volta para "Todas".
+    val activeFilter = if (filter == FILTER_ALL || (filter == FILTER_NONE && hasNoSubject) || subjects.any { it.id == filter }) filter else FILTER_ALL
+    val byTitle = Comparator<TaskWithSubject> { a, b -> collator.compare(a.title, b.title) }
+    val visible = pending.filter { when (activeFilter) { FILTER_ALL -> true; FILTER_NONE -> it.subjectId == null; else -> it.subjectId == activeFilter } }
+        .sortedWith(when (sort) { TaskSort.DUE_DATE -> compareBy<TaskWithSubject> { it.dueDate }.then(byTitle); TaskSort.ALPHABETICAL -> byTitle })
+    Box(Modifier.fillMaxSize()) { LazyColumn(contentPadding=PaddingValues(bottom=96.dp)) {
+        item { ScreenTitle("Tarefas", "Entregas, prazos e notificações.") }
+        item {
+            LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { FilterPill("Todas", pending.size, null, activeFilter == FILTER_ALL) { filter = FILTER_ALL } }
+                items(subjects, key = { it.id }) { s -> FilterPill(s.name, pending.count { it.subjectId == s.id }, Color(s.color), activeFilter == s.id) { filter = s.id } }
+                if (hasNoSubject) item { FilterPill("Sem disciplina", pending.count { it.subjectId == null }, null, activeFilter == FILTER_NONE) { filter = FILTER_NONE } }
+            }
+        }
+        item { SortRow(visible.size, sort) { sort = it } }
+        if (pending.isEmpty()) item { Empty(if(items.isEmpty()) "Nenhuma tarefa cadastrada." else "Nenhuma tarefa pendente.") }
+        else if (visible.isEmpty()) item { Empty("Nenhuma tarefa pendente nesta disciplina.") }
+        items(visible, key={it.id}) { t -> Box(Modifier.animateItem()) { CompletingTask(t, done) { completing, complete -> GlassCard(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=5.dp)) { Row(verticalAlignment=Alignment.CenterVertically) { AnimatedCheck(completing, complete); Column(Modifier.weight(1f).padding(start=4.dp)) { TaskTitle(t.title, completing); Text("${t.subjectName ?: "Sem disciplina"} · entrega ${t.dueDate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }; IconButton({edit=t}){Icon(Icons.Outlined.Edit,null)}; IconButton({deleting=t}){Icon(Icons.Outlined.Delete,"Excluir tarefa")} } } } } } }
         FloatingActionButton({creating=true},Modifier.align(Alignment.BottomEnd).padding(end = FabEndPadding, bottom = FabBottomPadding),containerColor=AtlasBlue,contentColor=Color.White){Icon(Icons.Outlined.Add,"Nova tarefa")}
     }; if(creating || edit!=null) TaskDialog(edit,subjects,{save(it);creating=false;edit=null},{creating=false;edit=null})
 }
+private const val FILTER_ALL = -1L
+private const val FILTER_NONE = 0L // ids de disciplina começam em 1
+private enum class TaskSort(val label: String) { DUE_DATE("Data de entrega"), ALPHABETICAL("Ordem alfabética") }
+
+@Composable private fun FilterPill(label: String, count: Int, dot: Color?, active: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Row(Modifier.height(40.dp).clip(shape).background(if (active) Color.White else Panel).then(if (active) Modifier else Modifier.border(1.dp, Color(0xFF174477), shape)).clickable(onClick = onClick).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (dot != null) { Box(Modifier.size(8.dp).background(dot, CircleShape)); Spacer(Modifier.width(8.dp)) }
+        Text(label, color = if (active) AtlasBlue else Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Spacer(Modifier.width(6.dp))
+        Text("$count", color = if (active) AtlasBlue.copy(alpha = 0.7f) else SecondaryText, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable private fun SortRow(count: Int, sort: TaskSort, onSort: (TaskSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("$count ${if (count == 1) "tarefa" else "tarefas"}", Modifier.weight(1f), color = SecondaryText, style = MaterialTheme.typography.bodyMedium)
+        Box {
+            TextButton({ open = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                Icon(Icons.Outlined.SwapVert, null, tint = LabelBlue, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                Text("Ordenar: ", color = SecondaryText, style = MaterialTheme.typography.labelLarge)
+                Text(sort.label, color = LabelBlue, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                Icon(Icons.Outlined.KeyboardArrowDown, null, tint = LabelBlue, modifier = Modifier.size(18.dp).rotate(if (open) 180f else 0f))
+            }
+            DropdownMenu(open, { open = false }, containerColor = FormCardBottom) {
+                Text("Ordenar por", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = SecondaryText, style = MaterialTheme.typography.labelMedium)
+                TaskSort.entries.forEach { option ->
+                    DropdownMenuItem({ Text(option.label, fontWeight = if (option == sort) FontWeight.SemiBold else FontWeight.Normal) }, { onSort(option); open = false },
+                        leadingIcon = { Icon(if (option == TaskSort.DUE_DATE) Icons.Outlined.Event else Icons.Outlined.SortByAlpha, null, tint = LabelBlue) },
+                        trailingIcon = { if (option == sort) Icon(Icons.Outlined.Check, null, tint = LabelBlue) })
+                }
+            }
+        }
+    }
+}
+
 @Composable private fun TaskDialog(existing:TaskWithSubject?, subjects:List<SubjectEntity>, save:(TaskForm)->Unit, dismiss:()->Unit) {
     var title by remember(existing){mutableStateOf(existing?.title?:"")}; var date by remember(existing){mutableStateOf(existing?.dueDate?:LocalDate.now())}; var reminderTime by remember(existing){mutableStateOf(existing?.reminderTime?:LocalTime.of(9, 0))}; var subjectId by remember(existing){mutableStateOf(existing?.subjectId)}; var reminder by remember(existing){mutableStateOf(existing?.reminder?:TaskReminder.NONE)}; val context=LocalContext.current
     FormPopup(if(existing==null) "Nova tarefa" else "Editar tarefa", "Salvar", { if(title.isNotBlank()) save(TaskForm(existing?.id?:0,title,subjectId,date,reminder,reminderTime)) }, dismiss) {
@@ -399,7 +460,9 @@ NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets.na
 }
 private fun TaskReminder.label() = when(this){TaskReminder.NONE->"Sem lembrete";TaskReminder.ONE_DAY_BEFORE->"1 dia antes";TaskReminder.TWO_DAYS_BEFORE->"2 dias antes";TaskReminder.EVERY_DAY->"Todo dia até entrega"}
 
-@Composable private fun QuickRemindersScreen(items:List<QuickReminderEntity>,save:(QuickReminderForm)->Unit,delete:(QuickReminderEntity)->Unit){var creating by remember{mutableStateOf(false)};Box(Modifier.fillMaxSize()){LazyColumn(contentPadding=PaddingValues(bottom=96.dp)){item{ScreenTitle("Lembretes", "Alarmes rápidos para o seu dia.")};if(items.isEmpty())item{Empty("Nenhum lembrete agendado.")};items(items,key={it.id}){r->GlassCard(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=5.dp)){Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Outlined.Alarm,null,tint=AtlasBlue);Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(r.title,fontWeight=FontWeight.SemiBold);Text(Instant.ofEpochMilli(r.triggerAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm")),color=MaterialTheme.colorScheme.onSurfaceVariant)};IconButton({delete(r)}){Icon(Icons.Outlined.Delete,null)}}}}};FloatingActionButton({creating=true},Modifier.align(Alignment.BottomEnd).padding(end = FabEndPadding, bottom = FabBottomPadding),containerColor=AtlasBlue,contentColor=Color.White){Icon(Icons.Outlined.Add,"Novo lembrete")}};if(creating)QuickDialog({save(it);creating=false},{creating=false})}
+@Composable private fun QuickRemindersScreen(items:List<QuickReminderEntity>,save:(QuickReminderForm)->Unit,delete:(QuickReminderEntity)->Unit){var creating by remember{mutableStateOf(false)};var deleting by remember{mutableStateOf<QuickReminderEntity?>(null)}
+    deleting?.let { r -> ConfirmPopup(Icons.Outlined.DeleteOutline, "Excluir lembrete?", "\"${r.title}\" será apagado e não vai mais tocar. Essa ação não pode ser desfeita.", "Excluir", destructive = true, onConfirm = { delete(r); deleting = null }, onDismiss = { deleting = null }) }
+    Box(Modifier.fillMaxSize()){LazyColumn(contentPadding=PaddingValues(bottom=96.dp)){item{ScreenTitle("Lembretes", "Alarmes rápidos para o seu dia.")};if(items.isEmpty())item{Empty("Nenhum lembrete agendado.")};items(items,key={it.id}){r->GlassCard(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=5.dp)){Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Outlined.Alarm,null,tint=AtlasBlue);Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(r.title,fontWeight=FontWeight.SemiBold);Text(Instant.ofEpochMilli(r.triggerAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm")),color=MaterialTheme.colorScheme.onSurfaceVariant)};IconButton({deleting=r}){Icon(Icons.Outlined.Delete,"Excluir lembrete")}}}}};FloatingActionButton({creating=true},Modifier.align(Alignment.BottomEnd).padding(end = FabEndPadding, bottom = FabBottomPadding),containerColor=AtlasBlue,contentColor=Color.White){Icon(Icons.Outlined.Add,"Novo lembrete")}};if(creating)QuickDialog({save(it);creating=false},{creating=false})}
 @Composable private fun QuickDialog(save:(QuickReminderForm)->Unit,dismiss:()->Unit){var title by remember{mutableStateOf("")};var date by remember{mutableStateOf(LocalDate.now())};var time by remember{mutableStateOf(LocalTime.now().plusMinutes(5).withSecond(0).withNano(0))};val context=LocalContext.current
     FormPopup("Novo lembrete", "Agendar", { if(title.isNotBlank()) save(QuickReminderForm(title=title,date=date,time=time)) }, dismiss) {
         FormLabel(Icons.Outlined.Notifications, "Nome do lembrete"); FormTextField(title, { title = it }, "Nome do lembrete")
