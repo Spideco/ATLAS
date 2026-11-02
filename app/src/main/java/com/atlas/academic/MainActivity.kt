@@ -15,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +38,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -155,15 +158,10 @@ NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets.na
 
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 18.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(54.dp).background(Color(0xFF0B3564), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Person, null, tint = Color(0xFF8EC5FF), modifier = Modifier.size(30.dp))
-                }
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text("Olá 👋", color = SecondaryText, style = MaterialTheme.typography.bodyMedium)
-                    Text("Sua rotina de estudos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                }
-                IconButton(onClick = onOpenReminders, modifier = Modifier.size(52.dp).background(Color(0xFF0A2B52), CircleShape)) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.logo), "Logo do Atlas", Modifier.size(48.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                Text("Bem vindo(a) ao seu Atlas", Modifier.weight(1f).padding(start = 12.dp, end = 8.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                IconButton(onClick = onOpenReminders, modifier = Modifier.size(48.dp).background(Color(0xFF0A2B52), CircleShape)) {
                     Icon(Icons.Outlined.NotificationsNone, "Abrir lembretes", tint = Color(0xFF69B4FF))
                 }
             }
