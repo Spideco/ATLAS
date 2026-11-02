@@ -17,7 +17,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveSubject(item: SubjectEntity) = viewModelScope.launch { repository.saveSubject(item) }
     fun deleteSubject(item: SubjectEntity) = viewModelScope.launch { repository.deleteSubject(item) }
     fun saveTask(item: TaskForm) = viewModelScope.launch { repository.saveTask(item) }
-    fun complete(task: TaskWithSubject, done: Boolean) = viewModelScope.launch { repository.setTaskCompleted(task, done) }
+    init { viewModelScope.launch { repository.purgeCompletedTasks() } }
+    fun complete(task: TaskWithSubject) = viewModelScope.launch { repository.completeTask(task) }
     fun deleteTask(task: TaskWithSubject) = viewModelScope.launch { repository.deleteTask(task) }
     fun saveQuick(item: QuickReminderForm) = viewModelScope.launch { repository.saveQuickReminder(item) }
     fun deleteQuick(item: QuickReminderEntity) = viewModelScope.launch { repository.deleteQuickReminder(item) }

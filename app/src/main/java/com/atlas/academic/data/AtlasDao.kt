@@ -23,6 +23,7 @@ interface AtlasDao {
     @Insert suspend fun insertTask(task: TaskEntity): Long
     @Update suspend fun updateTask(task: TaskEntity)
     @Delete suspend fun deleteTask(task: TaskEntity)
+    @Query("DELETE FROM tasks WHERE isCompleted = 1") suspend fun deleteCompletedTasks(): Int
 
     @Query("SELECT * FROM quick_reminders ORDER BY triggerAt") fun observeQuickReminders(): Flow<List<QuickReminderEntity>>
     @Query("SELECT * FROM quick_reminders") suspend fun allQuickReminders(): List<QuickReminderEntity>

@@ -17,10 +17,10 @@ class AtlasRepository(private val dao: AtlasDao, private val scheduler: Notifica
         val id = if (entity.id == 0L) dao.insertTask(entity) else { dao.updateTask(entity); entity.id }
         scheduler.scheduleTask(entity.copy(id = id))
     }
-    suspend fun setTaskCompleted(task: TaskWithSubject, completed: Boolean) = withContext(Dispatchers.IO) {
-        val entity = TaskEntity(task.id, task.title, task.subjectId, task.dueDate, task.reminder, task.reminderTime, completed)
-        dao.updateTask(entity); if (completed) scheduler.cancelTask(task.id) else scheduler.scheduleTask(entity)
-    }
+    /** Tarefas concluídas não são exibidas em lugar nenhum, então são removidas em vez de guardadas. */
+    suspend fun completeTask(task: TaskWithSubject) = deleteTask(task)
+    /** Limpa tarefas marcadas como concluídas por versões anteriores do app. */
+    suspend fun purgeCompletedTasks() = withContext(Dispatchers.IO) { dao.deleteCompletedTasks() }
     suspend fun deleteTask(task: TaskWithSubject) = withContext(Dispatchers.IO) {
         dao.deleteTask(TaskEntity(task.id, task.title, task.subjectId, task.dueDate, task.reminder, task.reminderTime, task.isCompleted))
         scheduler.cancelTask(task.id)

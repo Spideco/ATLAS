@@ -15,11 +15,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,13 +39,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
@@ -53,10 +72,8 @@ import com.atlas.academic.data.*
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.DayOfWeek
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -146,15 +163,16 @@ NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets.na
 @Composable private fun HomeScreen(
     tasks: List<TaskWithSubject>,
     quick: List<QuickReminderEntity>,
-    onTaskDone: (TaskWithSubject, Boolean) -> Unit,
+    onTaskDone: (TaskWithSubject) -> Unit,
     onOpenTasks: () -> Unit,
     onOpenReminders: () -> Unit
 ) {
     val today = LocalDate.now()
-    var selectedDate by remember { mutableStateOf(today) }
+    var showTasks by rememberSaveable { mutableStateOf(true) }
     val upcoming = tasks.filter { !it.isCompleted && !it.dueDate.isBefore(today) }.minByOrNull { it.dueDate }
-    val dayTasks = tasks.filter { !it.isCompleted && it.dueDate == selectedDate }
-    val dateLabel = selectedDate.format(DateTimeFormatter.ofPattern("dd 'de' MMMM", Locale("pt", "BR")))
+    val pendingTasks = tasks.filter { !it.isCompleted }.sortedBy { it.dueDate }
+    val now = System.currentTimeMillis()
+    val pendingReminders = quick.filter { it.isEnabled && it.triggerAt > now }.sortedBy { it.triggerAt }
 
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -168,28 +186,39 @@ NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets.na
         }
         item { Text("Hoje", style = MaterialTheme.typography.titleLarge, color = Color(0xFFDCEAFF), modifier = Modifier.padding(start = 24.dp, bottom = 14.dp)) }
         item { FeaturedTask(upcoming, onOpenTasks, Modifier.fillMaxWidth().padding(horizontal = 18.dp)) }
-        item { DateSelector(today, selectedDate, onSelect = { selectedDate = it }) }
         item {
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (selectedDate == today) "Agenda de hoje" else "Agenda · $dateLabel", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                Text("${dayTasks.size}", color = SecondaryText, style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeToggle("Ver tarefas", Icons.Outlined.Assignment, showTasks, Modifier.weight(1f)) { showTasks = true }
+                HomeToggle("Ver lembretes", Icons.Outlined.NotificationsNone, !showTasks, Modifier.weight(1f)) { showTasks = false }
             }
         }
-        if (dayTasks.isEmpty()) {
-            item { Text(if (selectedDate == today) "Nenhuma tarefa para hoje." else "Nenhuma tarefa nesta data.", modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp), color = SecondaryText) }
+        item {
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (showTasks) "Tarefas pendentes" else "Próximos lembretes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text("${if (showTasks) pendingTasks.size else pendingReminders.size}", color = SecondaryText, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        val count = if (showTasks) pendingTasks.size else pendingReminders.size
+        if (count == 0) {
+            item { Text(if (showTasks) "Nenhuma tarefa pendente." else "Nenhum lembrete agendado.", modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp), color = SecondaryText) }
         } else {
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).background(Panel, RoundedCornerShape(18.dp)).border(1.dp, Color(0xFF174477), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp)) {
-                    dayTasks.forEachIndexed { index, task ->
-                        AgendaTaskRow(task, onTaskDone)
-                        if (index < dayTasks.lastIndex) HorizontalDivider(color = Color(0xFF1D4169))
+                    if (showTasks) pendingTasks.forEachIndexed { index, task ->
+                        key(task.id) {
+                            CompletingTask(task, onTaskDone) { completing, complete ->
+                                Column {
+                                    if (index > 0) HorizontalDivider(color = Color(0xFF1D4169))
+                                    AgendaTaskRow(task, completing, complete)
+                                }
+                            }
+                        }
+                    } else pendingReminders.forEachIndexed { index, reminder ->
+                        AgendaReminderRow(reminder)
+                        if (index < pendingReminders.lastIndex) HorizontalDivider(color = Color(0xFF1D4169))
                     }
                 }
             }
-        }
-        if (quick.isNotEmpty()) {
-            item { Text("Lembretes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 8.dp)) }
-            items(quick.take(3), key = { it.id }) { ReminderRow(it) }
         }
     }
 }
@@ -216,37 +245,91 @@ NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets.na
     }
 }
 
-@Composable private fun DateSelector(today: LocalDate, selected: LocalDate, onSelect: (LocalDate) -> Unit) {
-    val monday = today.with(DayOfWeek.MONDAY)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 22.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        (0..6).forEach { offset ->
-            val day = monday.plusDays(offset.toLong())
-            val active = selected == day
-            Column(Modifier.width(49.dp).height(78.dp).background(if (active) Color.White else AtlasBlue, RoundedCornerShape(25.dp)).then(if (active) Modifier else Modifier.border(1.dp, Color(0xFF1761B6), RoundedCornerShape(25.dp))).clickable { onSelect(day) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text(day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale("pt", "BR")).uppercase(), color = if (active) AtlasBlue else Color(0xFFBBD7F7), style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(3.dp))
-                Text(day.dayOfMonth.toString(), color = if (active) Background else Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-            }
-        }
+@Composable private fun HomeToggle(label: String, icon: ImageVector, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Row(modifier.height(52.dp).clip(shape).background(if (active) Color.White else AtlasBlue).then(if (active) Modifier else Modifier.border(1.dp, Color(0xFF1761B6), shape)).clickable(onClick = onClick), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = if (active) AtlasBlue else Color(0xFFBBD7F7), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = if (active) AtlasBlue else Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
     }
 }
 
-@Composable private fun AgendaTaskRow(task: TaskWithSubject, onDone: (TaskWithSubject, Boolean) -> Unit) {
+@Composable private fun AgendaTaskRow(task: TaskWithSubject, completing: Boolean, onComplete: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp).background(Color(0xFF0A3B76), CircleShape), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Alarm, null, tint = Color(0xFF4C9FFF), modifier = Modifier.size(24.dp))
         }
         Column(Modifier.weight(1f).padding(start = 13.dp, end = 6.dp)) {
-            Text(task.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            TaskTitle(task.title, completing)
             Text("${task.subjectName ?: "Sem disciplina"} · entrega ${task.dueDate.format(DateTimeFormatter.ofPattern("dd/MM"))}", color = SecondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
-        Checkbox(task.isCompleted, { onDone(task, it) }, colors = CheckboxDefaults.colors(checkedColor = BrightBlue, uncheckedColor = Color(0xFF85A6CE)))
+        AnimatedCheck(completing, onComplete)
+    }
+}
+
+/** Pede confirmação, mantém a tarefa visível enquanto o check anima, recolhe a linha e só então a conclui. */
+@Composable private fun CompletingTask(task: TaskWithSubject, onDone: (TaskWithSubject) -> Unit, content: @Composable (completing: Boolean, complete: () -> Unit) -> Unit) {
+    var asking by remember(task.id) { mutableStateOf(false) }
+    var completing by remember(task.id) { mutableStateOf(false) }
+    var visible by remember(task.id) { mutableStateOf(true) }
+    var saved by remember(task.id) { mutableStateOf(false) }
+    LaunchedEffect(completing) { if (completing) { delay(550); visible = false; delay(320); saved = true; onDone(task) } }
+    // Se a tela sair no meio da animação, a conclusão não se perde.
+    DisposableEffect(task.id) { onDispose { if (completing && !saved) onDone(task) } }
+    AnimatedVisibility(visible, enter = EnterTransition.None, exit = fadeOut(tween(280)) + shrinkVertically(tween(320))) { content(completing) { if (!completing) asking = true } }
+    if (asking) ConfirmPopup(Icons.Outlined.TaskAlt, "Concluir tarefa?", "\"${task.title}\" será marcada como concluída e removida da sua lista.", "Concluir", destructive = false, onConfirm = { asking = false; completing = true }, onDismiss = { asking = false })
+}
+
+@Composable private fun ConfirmPopup(icon: ImageVector, title: String, message: String, confirmLabel: String, destructive: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val accent = if (destructive) Color(0xFFFF5A6E) else ActionBlue
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.padding(horizontal = 28.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.verticalGradient(listOf(FormCardTop, FormCardBottom))).border(1.dp, FormBorder, RoundedCornerShape(28.dp)).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(60.dp).background(accent.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, null, tint = accent, modifier = Modifier.size(30.dp)) }
+            Text(title, Modifier.padding(top = 14.dp), fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(message, Modifier.padding(top = 8.dp), color = SecondaryText, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Row(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onDismiss, Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(50), border = androidx.compose.foundation.BorderStroke(1.5.dp, FormBorder), colors = ButtonDefaults.outlinedButtonColors(contentColor = LabelBlue)) { Text("Cancelar", fontWeight = FontWeight.SemiBold) }
+                Button(onConfirm, Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White)) { Text(confirmLabel, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+@Composable private fun AnimatedCheck(checked: Boolean, onCheck: () -> Unit) {
+    val fill by animateFloatAsState(if (checked) 1f else 0f, tween(220), label = "fill")
+    val draw by animateFloatAsState(if (checked) 1f else 0f, tween(260, delayMillis = 140), label = "draw")
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(checked) { if (checked) { pop.animateTo(1.22f, tween(140)); pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 400f)) } }
+    val outline = Color(0xFF85A6CE)
+    Canvas(Modifier.size(48.dp).clip(CircleShape).clickable(enabled = !checked, onClickLabel = "Concluir tarefa", onClick = onCheck).padding(12.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+        val r = size.minDimension / 2
+        drawCircle(lerp(outline, BrightBlue, fill), radius = r - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+        drawCircle(BrightBlue, radius = r * fill)
+        if (draw > 0f) {
+            val check = Path().apply { moveTo(size.width * 0.27f, size.height * 0.52f); lineTo(size.width * 0.44f, size.height * 0.68f); lineTo(size.width * 0.74f, size.height * 0.36f) }
+            val measure = PathMeasure().apply { setPath(check, false) }
+            val partial = Path().also { measure.getSegment(0f, measure.length * draw, it, true) }
+            drawPath(partial, Color.White, style = Stroke(2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
     }
 }
 @Composable private fun Stat(label:String, value:String, modifier:Modifier) = GlassCard(modifier) { Text(value, style=MaterialTheme.typography.headlineMedium, color=AtlasBlue, fontWeight=FontWeight.Bold); Text(label, color=MaterialTheme.colorScheme.onSurfaceVariant) }
 @Composable private fun Empty(message:String) = Text(message, modifier=Modifier.padding(horizontal=24.dp, vertical=16.dp), color=MaterialTheme.colorScheme.onSurfaceVariant)
-@Composable private fun TaskRow(task:TaskWithSubject, onDone:(TaskWithSubject,Boolean)->Unit) = GlassCard(Modifier.fillMaxWidth().padding(horizontal=24.dp, vertical=5.dp)) { Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(task.isCompleted, {onDone(task,it)}); Column(Modifier.weight(1f)) { Text(task.title, fontWeight=FontWeight.SemiBold); Text("${task.subjectName ?: "Sem disciplina"} · ${task.dueDate.format(DateTimeFormatter.ofPattern("dd/MM"))}", color=MaterialTheme.colorScheme.onSurfaceVariant, style=MaterialTheme.typography.bodySmall) } } }
-@Composable private fun ReminderRow(item:QuickReminderEntity) { val whenText=Instant.ofEpochMilli(item.triggerAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM · HH:mm")); GlassCard(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=5.dp)) { Row(verticalAlignment=Alignment.CenterVertically) { Icon(Icons.Outlined.Alarm, null, tint=AtlasBlue); Spacer(Modifier.width(12.dp)); Column { Text(item.title, fontWeight=FontWeight.SemiBold); Text(whenText, color=MaterialTheme.colorScheme.onSurfaceVariant) } } } }
+@Composable private fun TaskTitle(title: String, completing: Boolean) {
+    val alpha by animateFloatAsState(if (completing) 0.55f else 1f, tween(250), label = "titleAlpha")
+    Text(title, Modifier.graphicsLayer { this.alpha = alpha }, fontWeight = FontWeight.SemiBold, maxLines = 1, textDecoration = if (completing) TextDecoration.LineThrough else null)
+}
+@Composable private fun AgendaReminderRow(item: QuickReminderEntity) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp).background(Color(0xFF0A3B76), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.NotificationsNone, null, tint = Color(0xFF4C9FFF), modifier = Modifier.size(24.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 13.dp, end = 6.dp)) {
+            Text(item.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(Instant.ofEpochMilli(item.triggerAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM · HH:mm")), color = SecondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        }
+    }
+}
 
 @Composable private fun SubjectsScreen(items: List<SubjectEntity>, save:(SubjectEntity)->Unit, delete:(SubjectEntity)->Unit) {
     var edit by remember { mutableStateOf<SubjectEntity?>(null) }; var creating by remember { mutableStateOf(false) }
@@ -297,9 +380,10 @@ NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets.na
     }
 }
 
-@Composable private fun TasksScreen(items:List<TaskWithSubject>, subjects:List<SubjectEntity>, save:(TaskForm)->Unit, delete:(TaskWithSubject)->Unit, done:(TaskWithSubject,Boolean)->Unit) {
-    var edit by remember { mutableStateOf<TaskWithSubject?>(null) }; var creating by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize()) { LazyColumn(contentPadding=PaddingValues(bottom=96.dp)) { item { ScreenTitle("Tarefas", "Entregas, prazos e notificações.") }; if(items.isEmpty()) item { Empty("Nenhuma tarefa cadastrada.") }; items(items, key={it.id}) { t -> GlassCard(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=5.dp)) { Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(t.isCompleted,{done(t,it)}); Column(Modifier.weight(1f)) { Text(t.title, fontWeight=FontWeight.SemiBold); Text("${t.subjectName ?: "Sem disciplina"} · entrega ${t.dueDate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }; IconButton({edit=t}){Icon(Icons.Outlined.Edit,null)}; IconButton({delete(t)}){Icon(Icons.Outlined.Delete,null)} } } } }
+@Composable private fun TasksScreen(items:List<TaskWithSubject>, subjects:List<SubjectEntity>, save:(TaskForm)->Unit, delete:(TaskWithSubject)->Unit, done:(TaskWithSubject)->Unit) {
+    var edit by remember { mutableStateOf<TaskWithSubject?>(null) }; var creating by remember { mutableStateOf(false) }; var deleting by remember { mutableStateOf<TaskWithSubject?>(null) }
+    deleting?.let { t -> ConfirmPopup(Icons.Outlined.DeleteOutline, "Excluir tarefa?", "\"${t.title}\" será apagada permanentemente. Essa ação não pode ser desfeita.", "Excluir", destructive = true, onConfirm = { delete(t); deleting = null }, onDismiss = { deleting = null }) }
+    Box(Modifier.fillMaxSize()) { LazyColumn(contentPadding=PaddingValues(bottom=96.dp)) { item { ScreenTitle("Tarefas", "Entregas, prazos e notificações.") }; val pending = items.filter { !it.isCompleted }; if(pending.isEmpty()) item { Empty(if(items.isEmpty()) "Nenhuma tarefa cadastrada." else "Nenhuma tarefa pendente.") }; items(pending, key={it.id}) { t -> CompletingTask(t, done) { completing, complete -> GlassCard(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=5.dp)) { Row(verticalAlignment=Alignment.CenterVertically) { AnimatedCheck(completing, complete); Column(Modifier.weight(1f).padding(start=4.dp)) { TaskTitle(t.title, completing); Text("${t.subjectName ?: "Sem disciplina"} · entrega ${t.dueDate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant) }; IconButton({edit=t}){Icon(Icons.Outlined.Edit,null)}; IconButton({deleting=t}){Icon(Icons.Outlined.Delete,"Excluir tarefa")} } } } } }
         FloatingActionButton({creating=true},Modifier.align(Alignment.BottomEnd).padding(end = FabEndPadding, bottom = FabBottomPadding),containerColor=AtlasBlue,contentColor=Color.White){Icon(Icons.Outlined.Add,"Nova tarefa")}
     }; if(creating || edit!=null) TaskDialog(edit,subjects,{save(it);creating=false;edit=null},{creating=false;edit=null})
 }
