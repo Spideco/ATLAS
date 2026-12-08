@@ -152,22 +152,3 @@ Para gerar o APK pela linha de comando:
 ```
 
 O APK é gerado em `app/build/outputs/apk/release/app-release.apk`.
-
----
-
-## 🗓️ Histórico de versões
-
-| Versão | Novidades |
-| --- | --- |
-| [**1.4**](../../releases/tag/v1.4) | Filtros por disciplina e opção "Ordenar por" na tela de tarefas; confirmação ao excluir disciplinas e lembretes |
-| [**1.3**](../../releases/tag/v1.3) | Listas de tarefas e lembretes na tela inicial, animação ao concluir, confirmações e limpeza de tarefas concluídas |
-| [**1.2**](../../releases/tag/v1.2) | Novo topo da tela inicial com a logo e mensagem de boas-vindas |
-| [**1.1**](../../releases/tag/v1.1) | Formulários de criação redesenhados como pop-up |
-| [**1.0**](../../releases/tag/v1.0) | Primeira versão: disciplinas, tarefas e lembretes com notificações |
-
----
-
-<p align="center">
-  <img src="design/logo.png" width="48" alt="Logo do Atlas"><br>
-  <sub>Feito para deixar a rotina de estudos mais leve.</sub>
-</p>
